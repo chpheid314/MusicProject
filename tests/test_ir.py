@@ -1,0 +1,109 @@
+from pathlib import Path
+import sys
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR))
+EXAMPLES_DIR = ROOT_DIR / "examples"
+
+from main import compile_dsl_to_ir
+
+
+def test_airplane_ir():
+    dsl_source = (EXAMPLES_DIR / "airplane.dsl").read_text(encoding="utf-8-sig")
+    ir = compile_dsl_to_ir(dsl_source)
+
+    assert ir["metadata"] == {"title": "Airplane", "bpm": 120, "time_signature": [4, 4]}
+
+    tracks = ir["score_ir"]["tracks"]
+    assert [t["name"] for t in tracks] == ["RightHand", "Drums"]
+    assert len(tracks[0]["measures"]) == 8
+    assert len(tracks[1]["measures"]) == 8
+
+    # 5~6마디 크레셴도 마커 확인
+    assert tracks[0]["measures"][4]["notes"][0]["dynamic"] == "cresc_start"
+    assert tracks[0]["measures"][5]["notes"][-1]["dynamic"] == "cresc_end"
+
+    # audio_ir 총 박자 및 스타카토/크레셴도 수치 확인
+    audio = ir["audio_ir"]
+    assert audio["total_beats"] == 32.0
+
+    rh_events = [e for e in audio["events"] if e["track"] == "RightHand"]
+    # 3마디 첫 음(beat 8.0)은 4분음표 스타카토이므로 0.5박
+    beat8_note = next(e for e in rh_events if e["start_beat"] == 8.0)
+    assert beat8_note["duration_beat"] == 0.5
+
+    # 5~6마디 크레셴도 구간(beat 16.0 ~ 22.0)의 점진적 velocity 상승 확인
+    cresc_vels = [e["velocity"] for e in rh_events if 16.0 <= e["start_beat"] <= 22.0]
+    assert cresc_vels == sorted(cresc_vels)
+    assert cresc_vels[0] > 75
+    assert cresc_vels[-1] == 100
+
+
+def test_star_ir():
+    dsl_source = (EXAMPLES_DIR / "star.dsl").read_text(encoding="utf-8-sig")
+    ir = compile_dsl_to_ir(dsl_source)
+
+    assert ir["metadata"] == {
+        "title": "Twinkle Little Star",
+        "bpm": 120,
+        "time_signature": [4, 4],
+    }
+
+    rh_measures = ir["score_ir"]["tracks"][0]["measures"]
+    assert len(rh_measures) == 6
+    assert rh_measures[3]["fine"] is True
+    assert rh_measures[4]["repeat_start"] is True
+    assert rh_measures[5]["repeat_end"] is True
+    assert rh_measures[5]["dc"] is True
+
+    # A(4마디) + B*2(4마디) + D.C. 후 Fine까지 A(4마디) = 총 12마디(48.0박)
+    assert ir["audio_ir"]["total_beats"] == 48.0
+
+
+def test_baby_shark_ir():
+    dsl_source = (EXAMPLES_DIR / "baby_shark.dsl").read_text(encoding="utf-8-sig")
+    ir = compile_dsl_to_ir(dsl_source)
+
+    assert ir["metadata"] == {"title": "Baby Shark", "bpm": 115, "time_signature": [4, 4]}
+    assert len(ir["score_ir"]["tracks"][0]["measures"]) == 24
+    assert ir["audio_ir"]["total_beats"] == 96.0
+
+    # 임시표 F#4가 MIDI 번호 66으로 정확히 변환되었는지 확인
+    rh_pitches = {
+        p
+        for e in ir["audio_ir"]["events"]
+        if e["track"] == "RightHand"
+        for p in e["pitches"]
+    }
+    assert 66 in rh_pitches
+
+
+def test_decrescendo_and_chords_ir():
+    source = """
+    meta { title: "ChordTest"; bpm: 120; time: 4/4; }
+    track Piano (instrument = piano) {
+        | f << [C4, E4, G4]:4 D4:4 C4:2 >> |
+    }
+    """
+    ir = compile_dsl_to_ir(source)
+    notes = ir["score_ir"]["tracks"][0]["measures"][0]["notes"]
+    assert notes[0]["pitches"] == ["C4", "E4", "G4"]
+    assert notes[0]["dynamic"] == "decresc_start"
+    assert notes[2]["dynamic"] == "decresc_end"
+
+    events = ir["audio_ir"]["events"]
+    assert events[0]["pitches"] == [60, 64, 67]
+    velocities = [ev["velocity"] for ev in events]
+    assert velocities[0] > velocities[1] > velocities[2]
+    assert velocities[-1] == 75
+
+
+if __name__ == "__main__":
+    for test in (
+        test_airplane_ir,
+        test_star_ir,
+        test_baby_shark_ir,
+        test_decrescendo_and_chords_ir,
+    ):
+        test()
+        print(f"{test.__name__}: PASS")
