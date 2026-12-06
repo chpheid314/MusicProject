@@ -34,7 +34,7 @@ def test_examples_pass():
 
 
 def test_pattern_call_modifiers_valid():
-    # 일반 패턴에 dynamic, hairpin 시작/끝 결합 및 1음표 패턴에 시작·끝 동시 적용
+    # Combine dynamic and hairpin start/end with patterns, including simultaneous start/end on a single-note pattern
     source = """
     meta { title: "PatternValid"; bpm: 132; time: 3/4; }
     pattern waltz_arp { A3:8 E4:8 A4:8 C5:8 }
@@ -52,7 +52,7 @@ def test_pattern_call_modifiers_valid():
 
 
 def test_pattern_call_modifier_conflicts_and_hairpin_errors():
-    # 호출부 dynamic과 패턴 첫 음표 dynamic 충돌
+    # Conflict between call-site dynamic and pattern's first note dynamic
     assert_semantic_error(
         """
         meta { title: "ConflictDyn"; bpm: 120; time: 4/4; }
@@ -61,7 +61,7 @@ def test_pattern_call_modifier_conflicts_and_hairpin_errors():
         """,
         "Conflicting dynamic marking",
     )
-    # 호출부 hairpin_start와 패턴 첫 음표 hairpin_start 충돌
+    # Conflict between call-site hairpin_start and pattern's first note hairpin_start
     assert_semantic_error(
         """
         meta { title: "ConflictStart"; bpm: 120; time: 4/4; }
@@ -70,7 +70,7 @@ def test_pattern_call_modifier_conflicts_and_hairpin_errors():
         """,
         "Conflicting hairpin start marking",
     )
-    # 호출부 hairpin_end와 패턴 마지막 음표 hairpin_end 충돌
+    # Conflict between call-site hairpin_end and pattern's last note hairpin_end
     assert_semantic_error(
         """
         meta { title: "ConflictEnd"; bpm: 120; time: 4/4; }
@@ -79,7 +79,7 @@ def test_pattern_call_modifier_conflicts_and_hairpin_errors():
         """,
         "Conflicting hairpin end marking",
     )
-    # @pattern에 적용된 헤어핀 짝 불일치 (< 로 열고 >> 로 닫음)
+    # Mismatched hairpin pair on @pattern call (opened with '<', closed with '>>')
     assert_semantic_error(
         """
         meta { title: "BadHairpinPair"; bpm: 120; time: 4/4; }
@@ -88,7 +88,7 @@ def test_pattern_call_modifier_conflicts_and_hairpin_errors():
         """,
         "Mismatched hairpin end",
     )
-    # @pattern에서 시작한 헤어핀 미종료
+    # Unclosed hairpin opened on @pattern call
     assert_semantic_error(
         """
         meta { title: "UnclosedPatHairpin"; bpm: 120; time: 4/4; }
@@ -100,27 +100,27 @@ def test_pattern_call_modifier_conflicts_and_hairpin_errors():
 
 
 def test_meta_errors():
-    # meta 누락
+    # Missing meta block
     assert_semantic_error(
         'track P (instrument = piano) { | C4:1 | }',
         "Missing required 'meta'",
     )
-    # 필수 속성(time) 누락
+    # Missing required property ('time')
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; } track P (instrument = piano) { | C4:1 | }',
         "Missing required 'time'",
     )
-    # 중복 속성
+    # Duplicate property
     assert_semantic_error(
         'meta { title: "A"; title: "B"; bpm: 120; time: 4/4; } track P (instrument = piano) { | C4:1 | }',
         "Duplicate 'title'",
     )
-    # bpm <= 0
+    # Non-positive bpm (bpm <= 0)
     assert_semantic_error(
         'meta { title: "A"; bpm: 0; time: 4/4; } track P (instrument = piano) { | C4:1 | }',
         "'bpm' must be greater than 0",
     )
-    # 2의 거듭제곱이 아닌 박자 분모
+    # Time signature denominator not a power of 2
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/3; } track P (instrument = piano) { | C4:1 | }',
         "power of 2",
@@ -128,12 +128,12 @@ def test_meta_errors():
 
 
 def test_symbol_and_instrument_errors():
-    # 미선언 패턴
+    # Undefined pattern reference
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/4; } track P (instrument = piano) { | @unknown | }',
         "Undefined pattern",
     )
-    # 순환 참조 패턴
+    # Cyclic pattern reference
     assert_semantic_error(
         """
         meta { title: "A"; bpm: 120; time: 4/4; }
@@ -143,22 +143,22 @@ def test_symbol_and_instrument_errors():
         """,
         "Cyclic pattern reference",
     )
-    # 지원하지 않는 악기
+    # Unsupported instrument
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/4; } track G (instrument = guitar) { | C4:1 | }',
         "Unsupported instrument",
     )
-    # 피아노 트랙에 드럼 토큰 사용
+    # Drum token used in a piano track
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/4; } track P (instrument = piano) { | KICK:1 | }',
         "Drum token",
     )
-    # 드럼 트랙에 일반 음높이 사용
+    # Musical pitch token used in a drum track
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/4; } track D (instrument = drum) { | C4:1 | }',
         "Pitch token",
     )
-    # MIDI 범위(0~127, C-1~G9) 초과
+    # Pitch outside supported MIDI range (0..127, C-1..G9)
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/4; } track P (instrument = piano) { | G#9:1 | }',
         "out of supported MIDI range",
@@ -166,12 +166,12 @@ def test_symbol_and_instrument_errors():
 
 
 def test_measure_and_hairpin_and_dc_errors():
-    # 한 마디 박자 합 불일치 (4/4에 3박만 입력)
+    # Measure duration mismatch (only 3 beats in 4/4 time)
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/4; } track P (instrument = piano) { | C4:4 D4:2 | }',
         "Measure duration mismatch",
     )
-    # 트랙 간 마디 수 불일치
+    # Measure count mismatch across tracks
     assert_semantic_error(
         """
         meta { title: "A"; bpm: 120; time: 4/4; }
@@ -180,17 +180,17 @@ def test_measure_and_hairpin_and_dc_errors():
         """,
         "measures, expected",
     )
-    # 헤어핀 중첩
+    # Nested hairpin
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/4; } track P (instrument = piano) { | < C4:4 < D4:4 > E4:2 > | }',
         "Nested hairpin",
     )
-    # 헤어핀 짝 불일치 (< 로 열고 >> 로 닫음)
+    # Mismatched hairpin end (opened with '<', closed with '>>')
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/4; } track P (instrument = piano) { | < C4:4 D4:4 >> E4:2 | }',
         "Mismatched hairpin end",
     )
-    # fine 없는 dc
+    # 'dc' directive without a 'fine' marking
     assert_semantic_error(
         'meta { title: "A"; bpm: 120; time: 4/4; } track P (instrument = piano) { | C4:1 | dc }',
         "without a 'fine'",

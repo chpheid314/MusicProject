@@ -9,7 +9,7 @@ from tokens import TokenType as T, Token
 from errors import LexicalError
 
 
-# 위치를 따로 검사하지 않는 테스트에서는 종류와 원문만 비교한다.
+# Compare only token type and lexeme in tests that do not check source positions.
 def pairs(source):
     return [(token.type, token.lexeme) for token in Lexer(source).tokenize()]
 
@@ -59,7 +59,7 @@ def test_keywords():
 def test_identifiers():
     words = ["trackName", "drum_basic", "RightHand", "piano", "drum", "Track", "C4Theme", "mfTheme", "KICK2", "R2"]
     assert pairs(" ".join(words)) == [(T.IDENTIFIER, word) for word in words] + [(T.EOF, "")]
-    # 선언/호출 문맥 직후에는 음높이 형태(A1, B2)도 IDENTIFIER로 토큰화된다.
+    # Pitch-like names (A1, B2) immediately following declaration/call tokens are tokenized as IDENTIFIER.
     assert pairs("pattern A1 track B2 @A1") == [
         (T.PATTERN, "pattern"), (T.IDENTIFIER, "A1"),
         (T.TRACK, "track"), (T.IDENTIFIER, "B2"),
@@ -90,13 +90,18 @@ def test_note():
 
 
 def test_string():
-    for source in ('"Airplane"', '"작은별"', '""', r'"say \"hi\""', r'"a\\b"', '"a//b"'):
+    for source in ('"Airplane"', '"Little Star"', '""', r'"say \"hi\""', r'"a\\b"', '"a//b"'):
         assert pairs(source) == [(T.STRING, source), (T.EOF, "")]
 
 
 def test_comments_and_slash():
-    assert Lexer("4/4 // 한글 주석\nC4//끝").tokenize() == [Token(T.INTEGER, "4", 1, 1), Token(T.SLASH, "/", 1, 2), Token(T.INTEGER, "4", 1, 3), Token(T.PITCH, "C4", 2, 1), Token(T.EOF, "", 2, 6)]
-
+    assert Lexer("4/4 // comment\nC4//end").tokenize() == [
+        Token(T.INTEGER, "4", 1, 1),
+        Token(T.SLASH, "/", 1, 2),
+        Token(T.INTEGER, "4", 1, 3),
+        Token(T.PITCH, "C4", 2, 1),
+        Token(T.EOF, "", 2, 8),
+    ]
 
 def test_whitespace_and_positions():
     assert Lexer(" \t\r\n  C#4\rR:4").tokenize() == [Token(T.PITCH, "C#4", 2, 3), Token(T.REST, "R", 3, 1), Token(T.COLON, ":", 3, 2), Token(T.INTEGER, "4", 3, 3), Token(T.EOF, "", 3, 4)]
@@ -128,7 +133,7 @@ def test_basic_errors():
 
 
 def test_example(path):
-    # 실제 DSL 전체를 읽어 토큰화한다. Parser/의미 분석 검증은 아직 아니다.
+    # Tokenize full sample DSL files (without parser or semantic validation).
     tokens = Lexer(path.read_text(encoding="utf-8-sig")).tokenize()
     assert tokens[0].type == T.META
     assert tokens[-1].type == T.EOF
@@ -142,6 +147,6 @@ if __name__ == "__main__":
     for test in (test_peek, test_advance, test_newline, test_add_token, test_number, test_keywords, test_identifiers, test_pitches, test_music_elements, test_symbols, test_note, test_string, test_comments_and_slash, test_whitespace_and_positions, test_eof, test_basic_errors):
         test()
         print(f"{test.__name__}: PASS")
-    # 선택적으로 DSL 파일 경로를 명령행 인자로 전달할 수 있다.
+    # Optionally pass DSL file paths as command-line arguments.
     for filename in sys.argv[1:]:
         test_example(Path(filename))

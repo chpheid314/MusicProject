@@ -40,9 +40,6 @@ class IRGenerator:
         self.patterns: dict[str, PatternNode] = {}
 
     def generate(self, program: ProgramNode) -> dict:
-        if not program.metas:
-            raise ValueError("ProgramNode must contain a 'meta' block")
-
         self.patterns = {pat.name: pat for pat in program.patterns}
         metadata = self._build_metadata(program)
         score_tracks: list[dict] = []
@@ -77,9 +74,7 @@ class IRGenerator:
             "time_signature": [num, denom],
         }
 
-    # ------------------------------------------------------------------
-    # score_ir 생성
-    # ------------------------------------------------------------------
+    # Build notation-oriented IR (preserves repeat/fine/dc flags and hairpin markers)
     def _build_score_track(
         self,
         track: TrackNode,
@@ -122,9 +117,7 @@ class IRGenerator:
             "measures": score_measures,
         }
 
-    # ------------------------------------------------------------------
-    # audio_ir 생성 (repeat / D.C. al Fine 전개 및 헤어핀 보간 포함)
-    # ------------------------------------------------------------------
+    # Build playback-oriented IR (unrolls repeats/D.C. and interpolates hairpin velocities)
     def _build_audio_events(
         self,
         track: TrackNode,
@@ -154,8 +147,6 @@ class IRGenerator:
                 end_idx = i
                 while end_idx < total_notes and playback_items[end_idx][0].hairpin_end is None:
                     end_idx += 1
-                if end_idx >= total_notes:
-                    raise ValueError("Unclosed hairpin in playback sequence")
 
                 span_notes = [n for n, _ in playback_items[i : end_idx + 1]]
                 start_vel = current_vel
@@ -222,14 +213,14 @@ class IRGenerator:
     ) -> int:
         is_cresc = hairpin_kind == "cresc"
 
-        # 1) 헤어핀 종료 음표 자체에 방향이 일치하는 명시적 셈여림이 있으면 우선 사용
+        # 1) Explicit dynamic on the hairpin closing note if aligned with direction
         end_note, jumped_at_end = playback_items[end_idx]
         if end_idx > start_idx and end_note.dynamic is not None:
             candidate_vel = DYNAMIC_VELOCITY_MAP[end_note.dynamic]
             if (is_cresc and candidate_vel > start_vel) or (not is_cresc and candidate_vel < start_vel):
                 return candidate_vel
 
-        # 2) 도돌이표/D.C. 점프 직전이 아니라면 헤어핀 직후 첫 발음 음표의 명시적 셈여림을 목표치로 사용
+        # 2) Explicit dynamic on the first sounding note immediately after the hairpin
         if not jumped_at_end:
             next_sounding = next(
                 (n for n, _ in playback_items[end_idx + 1 :] if not n.is_rest),
@@ -240,7 +231,7 @@ class IRGenerator:
                 if (is_cresc and candidate_vel > start_vel) or (not is_cresc and candidate_vel < start_vel):
                     return candidate_vel
 
-        # 3) 없으면 현재 음량과 가장 가까운 셈여림 단계에서 한 단계 증감
+        # 3) Fallback: one step up or down from the closest dynamic level
         closest_level_idx = min(
             range(len(DYNAMIC_LEVELS)),
             key=lambda idx: abs(DYNAMIC_VELOCITY_MAP[DYNAMIC_LEVELS[idx]] - start_vel),

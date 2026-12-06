@@ -1,4 +1,4 @@
-# Python 캐시 및 가상환경
+# Python Caching and Virtual Environments
 __pycache__/
 *.py[cod]
 *$py.class
@@ -6,18 +6,18 @@ __pycache__/
 venv/
 env/
 
-# VS Code 및 에디터 설정
+# VS Code and Editor Settings
 .vscode/
 .idea/
 
-# 컴파일 및 백엔드 실행 결과물
+# Compilation and Backend Execution Results
 output/
 *.wav
 *.mid
 *.musicxml
 *_ir.json
 
-# OS 자동 생성 파일 (Windows / macOS)
+# OS-generated files (Windows / macOS)
 Thumbs.db
 desktop.ini
 .DS_Store

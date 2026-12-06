@@ -21,12 +21,12 @@ class MetaNode(ASTNode):
 
 @dataclass(frozen=True)
 class NoteEventNode(ASTNode):
-    pitches: list[str]                  # 쉼표는 [], 단일 음은 ["C4"], 화음은 ["C4", "E4", "G4"]
-    duration_denom: int                 # 1, 2, 4, 8, 16 등 박자 분모
-    dots: int = 0                       # 부점 개수 ('.' -> 1)
+    pitches: list[str]                  # [] for rest, ["C4"] for single note, ["C4", "E4", "G4"] for chord
+    duration_denom: int                 # Duration denominator (e.g., 1, 2, 4, 8, 16)
+    dots: int = 0                       # Augmentation dot count ('.' -> 1)
     is_rest: bool = False
     is_chord: bool = False
-    staccato: bool = False              # '!' 여부
+    staccato: bool = False              # Whether staccato '!' is present
     dynamic: str | None = None          # "pp" | "p" | "mp" | "mf" | "f" | "ff"
     hairpin_start: str | None = None    # "cresc_start" | "decresc_start"
     hairpin_end: str | None = None      # "cresc_end" | "decresc_end"

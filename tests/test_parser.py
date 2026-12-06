@@ -1,7 +1,7 @@
 from pathlib import Path
 import sys
 
-# 1) 파일 맨 위에 추가 (반드시 lexer, parser 등을 import하기 전에 위치해야 합니다)
+# Add project root to sys.path before importing lexer, parser, etc.
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 EXAMPLES_DIR = ROOT_DIR / "examples"
@@ -18,7 +18,7 @@ def parse_source(source: str):
 
 
 def test_airplane_example():
-    # 2) 파일명을 바꿨으므로 EXAMPLES_DIR 기준으로 경로 수정
+    # Load sample file relative to EXAMPLES_DIR
     source = (EXAMPLES_DIR / "airplane.dsl").read_text(encoding="utf-8-sig")
     prog = parse_source(source)
     assert len(prog.metas) == 1
@@ -30,7 +30,7 @@ def test_airplane_example():
 
 
 def test_star_example():
-    # 3) 여기도 EXAMPLES_DIR 기준으로 경로 수정
+    # Load sample file relative to EXAMPLES_DIR
     source = (EXAMPLES_DIR / "star.dsl").read_text(encoding="utf-8-sig")
     prog = parse_source(source)
     right_hand = prog.tracks[0]

@@ -14,7 +14,7 @@ DRUM_MAP = {
     "CRASH": 49,
 }
 
-# 표준 드럼 악보 표기용 오선보 위치 및 음표 머리 설정
+# Standard percussion staff positions and noteheads: (step, octave, notehead, instrument_cls)
 DRUM_NOTATION_MAP = {
     "KICK": ("F", 4, "normal", instrument.BassDrum),
     "SNARE": ("C", 5, "normal", instrument.SnareDrum),
@@ -31,14 +31,14 @@ HAIRPIN_CLS = {
 
 
 def _create_drum_element(raw_pitches: list[str]):
-    """드럼 토큰 리스트를 music21 Unpitched 또는 PercussionChord 객체로 변환한다."""
+    """Convert drum tokens into a music21 Unpitched note or PercussionChord."""
     if not raw_pitches:
         return note.Rest()
 
     unpitched_notes: list[note.Unpitched] = []
     for p in raw_pitches:
         if p not in DRUM_NOTATION_MAP:
-            raise ValueError(f"지원하지 않는 드럼 토큰입니다: {p}")
+            raise ValueError(f"Unsupported drum token: {p}")
 
         step, octave, head, inst_cls = DRUM_NOTATION_MAP[p]
         u = note.Unpitched()
@@ -57,7 +57,7 @@ def _create_drum_element(raw_pitches: list[str]):
 
 
 def _build_music21_element(n_data: dict, is_drum: bool):
-    """단일 음표/화음/쉼표 IR 딕셔너리를 music21 음표 객체로 변환한다."""
+    """Convert a single IR note/chord/rest dictionary into a music21 object."""
     raw_pitches = n_data["pitches"]
     if is_drum:
         el = _create_drum_element(raw_pitches)
@@ -82,7 +82,7 @@ def render_score_from_ir(
     ir = json.loads(Path(ir_path).read_text(encoding="utf-8"))
     tracks = ir.get("score_ir", {}).get("tracks", [])
     if not tracks:
-        raise ValueError("score_ir에 렌더링할 트랙이 없습니다.")
+        raise ValueError("No tracks found in score_ir.")
 
     meta = ir["metadata"]
     score = stream.Score()
@@ -123,7 +123,6 @@ def render_score_from_ir(
 
             for n_data in m_data.get("notes", []):
                 el = _build_music21_element(n_data, is_drum)
-                # m.append(el)를 먼저 호출해야 마디 내 실제 el.offset이 확정됨
                 m.append(el)
 
                 dyn = n_data.get("dynamic")
@@ -151,15 +150,12 @@ def render_score_from_ir(
 
             part.append(m)
 
-        # DSL에 선언된 트랙 순서대로 위에서부터 배치하되, 모든 파트가 0박에서 동시 시작하도록 오프셋 고정
         score.append(part)
         part.offset = 0.0
 
-    # 1. MusicXML 저장 (악보 뷰어용)
     score.write("musicxml", fp=output_xml)
-    print(f"MusicXML 생성 완료: {output_xml}")
+    print(f"Generated MusicXML: {output_xml}")
 
-    # 2. MIDI 저장 (드럼 트랙 채널 10번 강제 고정)
     mf = midi.translate.streamToMidiFile(score)
     part_tracks = mf.tracks[-len(tracks):]
     for d_idx in drum_track_indices:
@@ -171,13 +167,13 @@ def render_score_from_ir(
     mf.open(output_mid, "wb")
     mf.write()
     mf.close()
-    print(f"MIDI 생성 완료 (드럼 채널 10 적용): {output_mid}")
+    print(f"Generated MIDI (drum channel 10): {output_mid}")
 
 
 if __name__ == "__main__":
     import sys
 
-    ir_file = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("examples/airplane_ir.json")
+    ir_file = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/airplane_ir.json")
     out_dir = Path("output")
     out_dir.mkdir(exist_ok=True)
 

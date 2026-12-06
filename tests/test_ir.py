@@ -19,20 +19,20 @@ def test_airplane_ir():
     assert len(tracks[0]["measures"]) == 8
     assert len(tracks[1]["measures"]) == 8
 
-    # 5~6마디 크레셴도 마커 확인
+    # Verify crescendo markers in measures 5-6
     assert tracks[0]["measures"][4]["notes"][0]["dynamic"] == "cresc_start"
     assert tracks[0]["measures"][5]["notes"][-1]["dynamic"] == "cresc_end"
 
-    # audio_ir 총 박자 및 스타카토/크레셴도 수치 확인
+    # Verify total beats, staccato duration, and crescendo velocities in audio_ir
     audio = ir["audio_ir"]
     assert audio["total_beats"] == 32.0
 
     rh_events = [e for e in audio["events"] if e["track"] == "RightHand"]
-    # 3마디 첫 음(beat 8.0)은 4분음표 스타카토이므로 0.5박
+    # First note of measure 3 (beat 8.0) is a staccato quarter note, so 0.5 beats
     beat8_note = next(e for e in rh_events if e["start_beat"] == 8.0)
     assert beat8_note["duration_beat"] == 0.5
 
-    # 5~6마디 크레셴도 구간(beat 16.0 ~ 22.0)의 점진적 velocity 상승 확인
+    # Verify gradual velocity increase across crescendo span in measures 5-6 (beats 16.0-22.0)
     cresc_vels = [e["velocity"] for e in rh_events if 16.0 <= e["start_beat"] <= 22.0]
     assert cresc_vels == sorted(cresc_vels)
     assert cresc_vels[0] > 75
@@ -56,7 +56,7 @@ def test_star_ir():
     assert rh_measures[5]["repeat_end"] is True
     assert rh_measures[5]["dc"] is True
 
-    # A(4마디) + B*2(4마디) + D.C. 후 Fine까지 A(4마디) = 총 12마디(48.0박)
+    # A (4 measures) + B*2 (4 measures) + A up to Fine after D.C. (4 measures) = 12 measures (48.0 beats)
     assert ir["audio_ir"]["total_beats"] == 48.0
 
 
@@ -68,7 +68,7 @@ def test_baby_shark_ir():
     assert len(ir["score_ir"]["tracks"][0]["measures"]) == 24
     assert ir["audio_ir"]["total_beats"] == 96.0
 
-    # 임시표 F#4가 MIDI 번호 66으로 정확히 변환되었는지 확인
+    # Verify accidental F#4 maps accurately to MIDI note number 66
     rh_pitches = {
         p
         for e in ir["audio_ir"]["events"]

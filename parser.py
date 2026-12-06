@@ -52,16 +52,18 @@ class Parser:
             return self.advance()
         return None
 
-    def expect(self, token_type: TokenType, message: str) -> Token:
+    def expect(self, token_type: TokenType, message: str, code: str = "PAR002") -> Token:
         if self.check(token_type):
             return self.advance()
         tok = self.current()
-        raise ParseError(f"{message} (got {tok.type.name} {tok.lexeme!r})", tok.line, tok.column)
+        raise ParseError(
+            f"{message} (got {tok.type.name} {tok.lexeme!r})",
+            tok.line,
+            tok.column,
+            code=code,
+        )
 
-    # ------------------------------------------------------------------
-    # 최상위 프로그램 파싱
     # program := (meta_block | pattern_decl | track_decl)* EOF
-    # ------------------------------------------------------------------
     def parse(self) -> ProgramNode:
         start_tok = self.current()
         metas: list[MetaNode] = []
@@ -81,6 +83,7 @@ class Parser:
                     f"Expected 'meta', 'pattern', or 'track', got {tok.lexeme!r}",
                     tok.line,
                     tok.column,
+                    code="PAR001",
                 )
 
         self.expect(TokenType.EOF, "Expected end of file")
@@ -92,10 +95,7 @@ class Parser:
             tracks=tracks,
         )
 
-    # ------------------------------------------------------------------
-    # meta 블록 파싱
     # meta_block := 'meta' '{' meta_entry* '}'
-    # ------------------------------------------------------------------
     def parse_meta(self) -> MetaNode:
         meta_tok = self.expect(TokenType.META, "Expected 'meta'")
         self.expect(TokenType.LBRACE, "Expected '{' after 'meta'")
@@ -114,6 +114,7 @@ class Parser:
                 f"Unknown meta property {tok.lexeme!r}; expected 'title', 'bpm', or 'time'",
                 tok.line,
                 tok.column,
+                code="PAR003",
             )
 
         self.expect(TokenType.COLON, f"Expected ':' after {tok.lexeme!r}")
@@ -135,7 +136,6 @@ class Parser:
 
     @staticmethod
     def _unescape_string(token: Token) -> str:
-        # Lexer가 저장한 원본 따옴표를 제거하고 이스케이프 시퀀스를 복원한다.
         raw = token.lexeme[1:-1]
         result: list[str] = []
         i = 0
@@ -148,10 +148,7 @@ class Parser:
                 i += 1
         return "".join(result)
 
-    # ------------------------------------------------------------------
-    # pattern 블록 파싱
     # pattern_decl := 'pattern' IDENTIFIER '{' measure_item+ '}'
-    # ------------------------------------------------------------------
     def parse_pattern(self) -> PatternNode:
         pat_tok = self.expect(TokenType.PATTERN, "Expected 'pattern'")
         name_tok = self.expect(TokenType.IDENTIFIER, "Expected pattern name")
@@ -166,6 +163,7 @@ class Parser:
                 f"Pattern {name_tok.lexeme!r} cannot be empty",
                 pat_tok.line,
                 pat_tok.column,
+                code="PAR004",
             )
 
         self.expect(TokenType.RBRACE, "Expected '}' to close 'pattern' block")
@@ -176,10 +174,7 @@ class Parser:
             items=items,
         )
 
-    # ------------------------------------------------------------------
-    # track 블록 파싱
     # track_decl := 'track' IDENTIFIER '(' 'instrument' '=' IDENTIFIER ')' '{' track_element* '}'
-    # ------------------------------------------------------------------
     def parse_track(self) -> TrackNode:
         track_tok = self.expect(TokenType.TRACK, "Expected 'track'")
         name_tok = self.expect(TokenType.IDENTIFIER, "Expected track name")
@@ -219,6 +214,7 @@ class Parser:
             f"Expected '|', 'repeat', or 'dc' inside track, got {tok.lexeme!r}",
             tok.line,
             tok.column,
+            code="PAR005",
         )
 
     def parse_repeat_block(self) -> RepeatBlockNode:
@@ -229,23 +225,34 @@ class Parser:
         while not self.check(TokenType.RBRACE) and not self.is_at_end():
             if self.check(TokenType.REPEAT):
                 tok = self.current()
-                raise ParseError("Nested 'repeat' blocks are not allowed", tok.line, tok.column)
+                raise ParseError(
+                    "Nested 'repeat' blocks are not allowed",
+                    tok.line,
+                    tok.column,
+                    code="PAR006",
+                )
             if self.check(TokenType.DC):
                 tok = self.current()
-                raise ParseError("'dc' cannot appear inside a 'repeat' block", tok.line, tok.column)
+                raise ParseError(
+                    "'dc' cannot appear inside a 'repeat' block",
+                    tok.line,
+                    tok.column,
+                    code="PAR007",
+                )
             measures.append(self.parse_measure())
 
         if not measures:
-            raise ParseError("'repeat' block must contain at least one measure", rep_tok.line, rep_tok.column)
+            raise ParseError(
+                "'repeat' block must contain at least one measure",
+                rep_tok.line,
+                rep_tok.column,
+                code="PAR008",
+            )
 
         self.expect(TokenType.RBRACE, "Expected '}' to close 'repeat' block")
         return RepeatBlockNode(line=rep_tok.line, column=rep_tok.column, measures=measures)
 
-    # ------------------------------------------------------------------
-    # 마디(Measure) 및 음표/패턴 아이템 파싱
-    # measure      := '|' measure_item+ 'fine'? '|'
-    # measure_item := prefix* '@' IDENTIFIER ('>>' | '>')* | note_event
-    # ------------------------------------------------------------------
+    # measure := '|' measure_item+ 'fine'? '|'
     def parse_measure(self) -> MeasureNode:
         bar_tok = self.expect(TokenType.BAR, "Expected '|' at start of measure")
         items: list[MeasureItem] = []
@@ -254,7 +261,7 @@ class Parser:
             items.append(self.parse_measure_item())
 
         if not items:
-            raise ParseError("Measure cannot be empty", bar_tok.line, bar_tok.column)
+            raise ParseError("Measure cannot be empty", bar_tok.line, bar_tok.column, code="PAR009")
 
         fine = self.match(TokenType.FINE) is not None
         self.expect(TokenType.BAR, "Expected '|' at end of measure")
@@ -272,7 +279,7 @@ class Parser:
     @staticmethod
     def _set_once(current_val: str | None, new_val: str, label: str, tok: Token) -> str:
         if current_val is not None:
-            raise ParseError(f"Duplicate {label}", tok.line, tok.column)
+            raise ParseError(f"Duplicate {label}", tok.line, tok.column, code="PAR010")
         return new_val
 
     def _parse_prefixes(self) -> tuple[str | None, str | None]:
@@ -314,6 +321,7 @@ class Parser:
                     "Staccato '!' cannot be applied to a pattern call",
                     tok.line,
                     tok.column,
+                    code="PAR011",
                 )
             hairpin_end = self._set_once(
                 hairpin_end,
@@ -331,28 +339,19 @@ class Parser:
             hairpin_end=hairpin_end,
         )
 
-    # ------------------------------------------------------------------
-    # 음표 / 화음 / 쉼표 이벤트 파싱
     # note_event := prefix* sound ':' INTEGER '.'* postfix*
-    #   prefix   := DYNAMIC | '<<' | '<'
-    #   sound    := PITCH | DRUM | REST | '[' (PITCH | DRUM) (',' (PITCH | DRUM))+ ']'
-    #   postfix  := '!' | '>>' | '>'
-    # ------------------------------------------------------------------
     def parse_note_event(
         self,
         start_tok: Token | None = None,
         dynamic: str | None = None,
         hairpin_start: str | None = None,
     ) -> NoteEventNode:
-        # 1. 앞쪽 수식어 (셈여림, <, <<)
         if start_tok is None:
             start_tok = self.current()
             dynamic, hairpin_start = self._parse_prefixes()
 
-        # 2. 음높이 / 드럼 / 쉼표 / 화음
         pitches, is_rest, is_chord = self._parse_sound_target()
 
-        # 3. 길이 (:분모 + 선택적 부점)
         self.expect(TokenType.COLON, "Expected ':' before note duration")
         dur_tok = self.expect(TokenType.INTEGER, "Expected duration integer after ':'")
         duration_denom = int(dur_tok.lexeme)
@@ -361,7 +360,6 @@ class Parser:
         while self.match(TokenType.DOT):
             dots += 1
 
-        # 4. 뒤쪽 수식어 (!, >, >>)
         staccato_mark: str | None = None
         hairpin_end: str | None = None
 
@@ -370,7 +368,12 @@ class Parser:
             if tok.type == TokenType.EXCLAMATION:
                 staccato_mark = self._set_once(staccato_mark, tok.lexeme, "staccato '!' on note", tok)
             else:
-                hairpin_end = self._set_once(hairpin_end, HAIRPIN_CLOSE_MAP[tok.type], "hairpin end marking on note", tok)
+                hairpin_end = self._set_once(
+                    hairpin_end,
+                    HAIRPIN_CLOSE_MAP[tok.type],
+                    "hairpin end marking on note",
+                    tok,
+                )
 
         return NoteEventNode(
             line=start_tok.line,
@@ -399,7 +402,12 @@ class Parser:
             def read_chord_member(context: str) -> str:
                 tok = self.current()
                 if not self.check(TokenType.PITCH, TokenType.DRUM):
-                    raise ParseError(f"Expected pitch or drum {context}, got {tok.lexeme!r}", tok.line, tok.column)
+                    raise ParseError(
+                        f"Expected pitch or drum {context}, got {tok.lexeme!r}",
+                        tok.line,
+                        tok.column,
+                        code="PAR012",
+                    )
                 return self.advance().lexeme
 
             pitches = [read_chord_member("inside chord '[...]'")]
@@ -412,6 +420,7 @@ class Parser:
                     "Chord '[...]' must contain at least two notes",
                     lbrack_tok.line,
                     lbrack_tok.column,
+                    code="PAR013",
                 )
             return pitches, False, True
 
@@ -421,9 +430,11 @@ class Parser:
                 f"Unexpected hairpin end marking {tok.lexeme!r} before note",
                 tok.line,
                 tok.column,
+                code="PAR014",
             )
         raise ParseError(
             f"Expected note, rest, chord, or '@pattern', got {tok.lexeme!r}",
             tok.line,
             tok.column,
+            code="PAR015",
         )

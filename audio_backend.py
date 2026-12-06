@@ -24,7 +24,7 @@ def synth_note(frequency: float, duration: float, volume: float = 0.25) -> np.nd
     wave_data = np.sin(2 * np.pi * frequency * t) + 0.3 * np.sin(2 * np.pi * (frequency * 2) * t)
     wave_data *= np.exp(-1.5 * t) * volume
 
-    # 짧은 음(스타카토 등) 끝단에서 파형이 급격히 끊기며 발생하는 클릭 노이즈 방지
+    # Short fade-out prevents click artifacts on staccato or truncated notes.
     fade_len = min(int(SAMPLE_RATE * 0.005), len(wave_data))
     if fade_len > 0:
         wave_data[-fade_len:] *= np.linspace(1.0, 0.0, fade_len)
@@ -56,7 +56,6 @@ def synth_hihat(duration: float = 0.08, volume: float = 0.2) -> np.ndarray:
 
 
 def synth_crash(duration: float = 1.2, volume: float = 0.35) -> np.ndarray:
-    """크래시 심벌(49): 길게 감쇠하는 고주파 노이즈"""
     return _synth_cymbal(duration, decay=3.5, volume=volume)
 
 
@@ -81,7 +80,7 @@ def _play_wav(wav_path: str) -> None:
     try:
         import pygame
     except ImportError:
-        print("pygame이 설치되어 있지 않아 오디오 재생을 건너뜁니다.")
+        print("pygame is not installed; skipping audio playback.")
         return
 
     try:
@@ -91,7 +90,7 @@ def _play_wav(wav_path: str) -> None:
         while pygame.mixer.music.get_busy():
             pygame.time.Clock().tick(10)
     except pygame.error as err:
-        print(f"오디오 장치를 사용할 수 없어 재생을 건너뜁니다: {err}")
+        print(f"Audio device unavailable; skipping playback: {err}")
     finally:
         if pygame.mixer.get_init():
             pygame.mixer.quit()
@@ -102,13 +101,12 @@ def render_audio_from_ir(ir_path: str, output_wav: str = "output_song.wav", play
 
     bpm = ir["metadata"]["bpm"]
     if bpm <= 0:
-        raise ValueError(f"BPM은 0보다 커야 합니다: {bpm}")
+        raise ValueError(f"BPM must be greater than 0: {bpm}")
 
     sec_per_beat = 60.0 / bpm
     audio_ir = ir.get("audio_ir", {})
     events = audio_ir.get("events", [])
 
-    # 빈 이벤트 리스트나 total_beats 누락 시에도 유효한 무음 버퍼 보장
     max_end_beat = max(
         (max(ev.get("start_beat", 0.0), 0.0) + max(ev.get("duration_beat", 0.0), 0.0) for ev in events),
         default=0.0,
@@ -132,7 +130,6 @@ def render_audio_from_ir(ir_path: str, output_wav: str = "output_song.wav", play
                 wave_data = synth_note(midi_to_freq(pitch), dur_sec, volume=0.3 * vel_scale)
                 add_to_timeline(master_buffer, wave_data, start_sec)
 
-    # 클리핑 방지 정규화 및 WAV 저장
     max_val = float(np.max(np.abs(master_buffer))) if len(master_buffer) > 0 else 0.0
     if max_val > 1.0:
         master_buffer = master_buffer / max_val * 0.9
@@ -143,7 +140,7 @@ def render_audio_from_ir(ir_path: str, output_wav: str = "output_song.wav", play
         wf.setsampwidth(2)
         wf.setframerate(SAMPLE_RATE)
         wf.writeframes(pcm_data.tobytes())
-    print(f"WAV 생성 완료: {output_wav}")
+    print(f"Generated WAV: {output_wav}")
 
     if play:
         _play_wav(output_wav)
@@ -152,7 +149,7 @@ def render_audio_from_ir(ir_path: str, output_wav: str = "output_song.wav", play
 if __name__ == "__main__":
     import sys
 
-    ir_file = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("examples/airplane_ir.json")
+    ir_file = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/airplane_ir.json")
     out_dir = Path("output")
     out_dir.mkdir(exist_ok=True)
 

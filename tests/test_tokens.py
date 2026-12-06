@@ -14,7 +14,7 @@ def test_token_fields():
 
 
 def test_token_equality():
-    # dataclass는 각 필드의 값을 비교하는 __eq__를 자동으로 만든다.
+    # dataclass automatically generates __eq__ comparing all field values.
     assert Token(TokenType.INTEGER, "120", 1, 6) == Token(TokenType.INTEGER, "120", 1, 6)
     assert Token(TokenType.INTEGER, "120", 1, 6) != Token(TokenType.INTEGER, "120", 2, 6)
 
@@ -29,7 +29,7 @@ def test_token_frozen():
 
 
 def test_enum_unique():
-    # __members__에는 별칭도 포함되므로 실수로 중복된 Enum 값을 확인할 수 있다.
+    # __members__ includes aliases, allowing detection of accidentally duplicated Enum values.
     values = [member.value for member in TokenType.__members__.values()]
     assert len(values) == len(set(values)) == 37
 
