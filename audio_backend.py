@@ -12,6 +12,13 @@ def _time_axis(duration: float) -> np.ndarray:
     return np.linspace(0, duration, num_samples, endpoint=False)
 
 
+def _apply_short_fadeout(wave_data: np.ndarray, fade_sec: float = 0.005) -> np.ndarray:
+    fade_len = min(int(SAMPLE_RATE * fade_sec), len(wave_data))
+    if fade_len > 0:
+        wave_data[-fade_len:] *= np.linspace(1.0, 0.0, fade_len)
+    return wave_data
+
+
 def midi_to_freq(midi_num: int) -> float:
     return 440.0 * (2.0 ** ((midi_num - 69) / 12.0))
 
@@ -23,40 +30,58 @@ def synth_note(frequency: float, duration: float, volume: float = 0.25) -> np.nd
 
     wave_data = np.sin(2 * np.pi * frequency * t) + 0.3 * np.sin(2 * np.pi * (frequency * 2) * t)
     wave_data *= np.exp(-1.5 * t) * volume
-
-    # Short fade-out prevents click artifacts on staccato or truncated notes.
-    fade_len = min(int(SAMPLE_RATE * 0.005), len(wave_data))
-    if fade_len > 0:
-        wave_data[-fade_len:] *= np.linspace(1.0, 0.0, fade_len)
-    return wave_data
+    return _apply_short_fadeout(wave_data)
 
 
-def synth_kick(duration: float = 0.3, volume: float = 0.6) -> np.ndarray:
+def synth_kick(
+    duration: float = 0.3,
+    volume: float = 0.6,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
     t = _time_axis(duration)
     freq_sweep = 40 + 110 * np.exp(-25 * t)
     phase = 2 * np.pi * np.cumsum(freq_sweep) / SAMPLE_RATE
     return np.sin(phase) * np.exp(-12 * t) * volume
 
 
-def synth_snare(duration: float = 0.25, volume: float = 0.4) -> np.ndarray:
+def synth_snare(
+    duration: float = 0.25,
+    volume: float = 0.4,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    generator = rng if rng is not None else np.random.default_rng()
     t = _time_axis(duration)
     tone = np.sin(2 * np.pi * 180 * t) * np.exp(-20 * t)
-    noise = np.random.uniform(-1, 1, len(t)) * np.exp(-15 * t)
+    noise = generator.uniform(-1, 1, len(t)) * np.exp(-15 * t)
     return (0.4 * tone + 0.6 * noise) * volume
 
 
-def _synth_cymbal(duration: float, decay: float, volume: float) -> np.ndarray:
+def _synth_cymbal(
+    duration: float,
+    decay: float,
+    volume: float,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    generator = rng if rng is not None else np.random.default_rng()
     t = _time_axis(duration)
-    high_passed = np.diff(np.random.uniform(-1, 1, len(t)), prepend=0)
+    high_passed = np.diff(generator.uniform(-1, 1, len(t)), prepend=0)
     return high_passed * np.exp(-decay * t) * volume
 
 
-def synth_hihat(duration: float = 0.08, volume: float = 0.2) -> np.ndarray:
-    return _synth_cymbal(duration, decay=60, volume=volume)
+def synth_hihat(
+    duration: float = 0.08,
+    volume: float = 0.2,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    return _synth_cymbal(duration, decay=60, volume=volume, rng=rng)
 
 
-def synth_crash(duration: float = 1.2, volume: float = 0.35) -> np.ndarray:
-    return _synth_cymbal(duration, decay=3.5, volume=volume)
+def synth_crash(
+    duration: float = 1.2,
+    volume: float = 0.35,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    return _synth_cymbal(duration, decay=3.5, volume=volume, rng=rng)
 
 
 DRUM_SYNTHS = {
@@ -65,6 +90,29 @@ DRUM_SYNTHS = {
     42: (synth_hihat, 0.2),
     49: (synth_crash, 0.35),
 }
+
+
+def render_drum_wave(
+    pitch: int,
+    dur_sec: float,
+    vel_scale: float,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Synthesize a drum hit with natural decay bounded by the event's IR duration."""
+    entry = DRUM_SYNTHS.get(pitch)
+    if entry is None:
+        raise ValueError(f"Unsupported drum MIDI pitch: {pitch}")
+
+    max_samples = max(int(SAMPLE_RATE * dur_sec), 0)
+    if max_samples == 0:
+        return np.zeros(0, dtype=np.float32)
+
+    synth_fn, base_vol = entry
+    natural_wave = synth_fn(volume=base_vol * vel_scale, rng=rng)
+    if len(natural_wave) > max_samples:
+        truncated = np.array(natural_wave[:max_samples], copy=True)
+        return _apply_short_fadeout(truncated)
+    return natural_wave
 
 
 def add_to_timeline(buffer: np.ndarray, sound_wave: np.ndarray, start_sec: float) -> None:
@@ -96,13 +144,19 @@ def _play_wav(wav_path: str) -> None:
             pygame.mixer.quit()
 
 
-def render_audio_from_ir(ir_path: str, output_wav: str = "output_song.wav", play: bool = True) -> None:
+def render_audio_from_ir(
+    ir_path: str,
+    output_wav: str = "output_song.wav",
+    play: bool = True,
+    seed: int | None = None,
+) -> None:
     ir = json.loads(Path(ir_path).read_text(encoding="utf-8"))
 
     bpm = ir["metadata"]["bpm"]
     if bpm <= 0:
         raise ValueError(f"BPM must be greater than 0: {bpm}")
 
+    rng = np.random.default_rng(seed)
     sec_per_beat = 60.0 / bpm
     audio_ir = ir.get("audio_ir", {})
     events = audio_ir.get("events", [])
@@ -122,10 +176,8 @@ def render_audio_from_ir(ir_path: str, output_wav: str = "output_song.wav", play
 
         for pitch in ev.get("pitches", []):
             if ev.get("is_drum"):
-                entry = DRUM_SYNTHS.get(pitch)
-                if entry:
-                    synth_fn, base_vol = entry
-                    add_to_timeline(master_buffer, synth_fn(volume=base_vol * vel_scale), start_sec)
+                wave_data = render_drum_wave(pitch, dur_sec, vel_scale, rng=rng)
+                add_to_timeline(master_buffer, wave_data, start_sec)
             else:
                 wave_data = synth_note(midi_to_freq(pitch), dur_sec, volume=0.3 * vel_scale)
                 add_to_timeline(master_buffer, wave_data, start_sec)

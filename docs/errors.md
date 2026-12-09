@@ -11,6 +11,7 @@ All compilation errors are formatted as `<file>:<line>:<column>: error [<CODE>]:
 | `LEX003` | Lexer         | Invalid escape sequence inside a string literal                     | `title: "Bad \q Escape";`          |
 | `LEX004` | Lexer         | String literal reaches newline or EOF without a closing `"`         | `title: "Unterminated;`            |
 | `LEX005` | Lexer         | Character not recognized by the miniMusic alphabet                  | `bpm: 120$;`                       |
+| `LEX006` | Lexer         | Integer literal exceeds maximum length of 9 digits                  | `bpm: 1234567890;`                 |
 
 ## Syntax / Parse Errors (`PAR`)
 
@@ -41,13 +42,13 @@ All compilation errors are formatted as `<file>:<line>:<column>: error [<CODE>]:
 | `SEM003` | Semantic | Duplicate property key inside `meta` block                              | Two `bpm:` entries in `meta`               |
 | `SEM004` | Semantic | Non-positive `bpm` value (`bpm <= 0`)                                   | `bpm: 0;`                                  |
 | `SEM005` | Semantic | Non-positive time signature numerator (`numerator <= 0`)                | `time: 0/4;`                               |
-| `SEM006` | Semantic | Time signature denominator is not a power of 2                          | `time: 4/3;`                               |
+| `SEM006` | Semantic | Time signature denominator is not a supported power of 2 (`1`..`64`)    | `time: 4/3;` or `time: 4/128;`             |
 | `SEM007` | Semantic | Missing required `title`, `bpm`, or `time` property in `meta`           | `meta { title: "A"; bpm: 120; }`           |
 | `SEM008` | Semantic | Duplicate `pattern` declaration name                                    | Two `pattern p1` blocks                    |
 | `SEM009` | Semantic | Reference to an undefined `@pattern`                                    | `\| @missing_pat \|`                       |
 | `SEM010` | Semantic | Cyclic `@pattern` reference chain                                       | `pattern a { @b } pattern b { @a }`        |
 | `SEM011` | Semantic | Conflicting modifier between `@pattern` call and pattern definition     | `pattern p { f C4:1 }` called with `mp @p` |
-| `SEM012` | Semantic | Note duration denominator is not a power of 2                           | `\| C4:3 \|`                               |
+| `SEM012` | Semantic | Note duration denominator is not a supported power of 2 (`1`..`64`)     | `\| C4:3 \|` or `\| D4:128 \|`             |
 | `SEM013` | Semantic | Program contains no `track` blocks                                      | Only `meta` block present                  |
 | `SEM014` | Semantic | Duplicate `track` declaration name                                      | Two `track Piano` blocks                   |
 | `SEM015` | Semantic | Unsupported instrument identifier (expected `piano` or `drum`)          | `instrument = violin`                      |
@@ -66,8 +67,20 @@ All compilation errors are formatted as `<file>:<line>:<column>: error [<CODE>]:
 | `SEM029` | Semantic | Mismatched hairpin pair (`<` closed with `>>` or `<<` closed with `>`)  | `\| < C4:2 D4:2 >> \|`                     |
 | `SEM030` | Semantic | Unclosed hairpin at the end of a track                                  | `\| < C4:1 \|`                             |
 | `SEM031` | Semantic | Unclosed hairpin when playback ends at `fine` after `D.C.`              | `\| < C4:1 fine \| \| D4:1 > \| dc`        |
-| `SEM032` | Semantic | Duplicate pitch inside a chord                                          | `\| [C4, C4]:1 \|`                         |
+| `SEM032` | Semantic | Duplicate or enharmonically equivalent pitch inside a chord             | `\| [C4, C4]:1 \|` or `\| [C#4, Db4]:1 \|` |
 | `SEM033` | Semantic | Drum tokens and musical pitches mixed in the same chord                 | `pattern p { [C4, KICK]:4 }`               |
 | `SEM034` | Semantic | Drum token used inside a `piano` track                                  | `\| KICK:1 \|` in `piano` track            |
 | `SEM035` | Semantic | Musical pitch token used inside a `drum` track                          | `\| C4:1 \|` in `drum` track               |
 | `SEM036` | Semantic | Pitch MIDI number is outside the supported `0..127` (`C-1`..`G9`) range | `\| G#9:1 \|` or `\| C-2:1 \|`             |
+| `SEM037` | Semantic | Explicit dynamic marking placed inside an active hairpin                | `\| p < C4:4 ff D4:4 > \|`                 |
+| `SEM038` | Semantic | Empty `track` declaration containing no measures                        | `track Piano (instrument = piano) { }`     |
+| `SEM039` | Semantic | Staccato `!` applied to a rest                                          | `\| R:1! \|`                               |
+| `SEM040` | Semantic | Note exceeds the maximum allowed dot count of 2                         | `\| C4:2... \|`                            |
+| `SEM041` | Semantic | `@pattern` call nesting depth exceeds the maximum limit of 16           | 17-level nested `@pattern` chain           |
+| `SEM042` | Semantic | `@pattern` expansion exceeds the maximum allowed note count             | Exponential `@pattern` expansion           |
+
+## Environment / CLI Errors (`ENV`)
+
+| Code     | Phase | Description                                                                  | Example Trigger                               |
+| :------- | :---- | :--------------------------------------------------------------------------- | :-------------------------------------------- |
+| `ENV001` | CLI   | Required backend dependency (`numpy` or `music21`) is missing in `full` mode | `python main.py examples/star.dsl` (no numpy) |

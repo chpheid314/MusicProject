@@ -1,5 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from errors import SemanticError
 from ast_nodes import (
     ProgramNode,
@@ -15,6 +16,11 @@ from ast_nodes import (
 
 VALID_INSTRUMENTS = {"piano", "drum"}
 DRUM_NAMES = {"KICK", "SNARE", "HIHAT", "CRASH"}
+VALID_DURATION_DENOMS = {1, 2, 4, 8, 16, 32, 64}
+MAX_DOTS = 2
+MAX_PATTERN_DEPTH = 16
+MAX_EXPANDED_NOTES = 10000
+MAX_TRACK_EXPANDED_NOTES = 50000
 
 NOTE_SEMITONES = {
     "C": 0,
@@ -56,14 +62,22 @@ def pitch_to_midi(pitch_str: str) -> int:
     if idx < len(pitch_str) and pitch_str[idx] in ("#", "b"):
         accidental = 1 if pitch_str[idx] == "#" else -1
         idx += 1
-    octave = int(pitch_str[idx:])
+    octave_str = pitch_str[idx:]
+    if len(octave_str) > 4:
+        return -1
+    octave = int(octave_str)
     return (octave + 1) * 12 + NOTE_SEMITONES[note_char] + accidental
+
+
+def calc_duration_fraction(duration_denom: int, dots: int = 0) -> Fraction:
+    """Convert note denominator and dot count into an exact quarter-note Fraction."""
+    base = Fraction(4, duration_denom)
+    return base * (Fraction(2) - Fraction(1, 2 ** dots))
 
 
 def calc_duration_beats(duration_denom: int, dots: int = 0) -> float:
     """Convert note denominator and dot count into beats (quarter note = 1.0 beat)."""
-    base = 4.0 / duration_denom
-    return base * (2.0 - (0.5 ** dots))
+    return float(calc_duration_fraction(duration_denom, dots))
 
 
 def _apply_pattern_call_modifiers(
@@ -118,19 +132,39 @@ def expand_measure_items(
     items: list[MeasureItem],
     patterns: dict[str, PatternNode],
     visiting: set[str] | None = None,
+    depth: int = 0,
+    counter: list[int] | None = None,
+    max_notes: int = MAX_EXPANDED_NOTES,
 ) -> list[NoteEventNode]:
-    """Recursively expand @pattern calls into NoteEventNode items and check references."""
+    """Recursively expand @pattern calls into NoteEventNode items and enforce safety bounds."""
     active = visiting or set()
+    note_counter = counter if counter is not None else [0]
     expanded: list[NoteEventNode] = []
 
     for item in items:
         if isinstance(item, NoteEventNode):
-            if not is_power_of_two(item.duration_denom):
+            if item.duration_denom not in VALID_DURATION_DENOMS:
                 raise SemanticError(
-                    f"Note duration denominator must be a power of 2 (got {item.duration_denom})",
+                    f"Unsupported note duration denominator {item.duration_denom} "
+                    f"(allowed: {sorted(VALID_DURATION_DENOMS)})",
                     item.line,
                     item.column,
                     code="SEM012",
+                )
+            if item.dots > MAX_DOTS:
+                raise SemanticError(
+                    f"Too many dots on note: got {item.dots}, maximum allowed is {MAX_DOTS}",
+                    item.line,
+                    item.column,
+                    code="SEM040",
+                )
+            note_counter[0] += 1
+            if note_counter[0] > max_notes:
+                raise SemanticError(
+                    f"Expanded note count exceeds maximum limit ({max_notes})",
+                    item.line,
+                    item.column,
+                    code="SEM042",
                 )
             expanded.append(item)
         elif isinstance(item, PatternCallNode):
@@ -148,11 +182,21 @@ def expand_measure_items(
                     item.column,
                     code="SEM010",
                 )
+            if depth + 1 > MAX_PATTERN_DEPTH:
+                raise SemanticError(
+                    f"Maximum pattern nesting depth ({MAX_PATTERN_DEPTH}) exceeded at '@{item.pattern_name}'",
+                    item.line,
+                    item.column,
+                    code="SEM041",
+                )
             target_pat = patterns[item.pattern_name]
             pat_notes = expand_measure_items(
                 target_pat.items,
                 patterns,
                 visiting=active | {item.pattern_name},
+                depth=depth + 1,
+                counter=note_counter,
+                max_notes=max_notes,
             )
             expanded.extend(_apply_pattern_call_modifiers(item, pat_notes))
 
@@ -165,7 +209,7 @@ def flatten_track_measures(
 ) -> list[ExpandedMeasure]:
     """Flatten track elements into sequential measures and validate repeat/fine/dc placement."""
     measures: list[ExpandedMeasure] = []
-    has_dc = False
+    track_note_counter = [0]
 
     for idx, elem in enumerate(track.elements):
         if isinstance(elem, DcNode):
@@ -184,7 +228,6 @@ def flatten_track_measures(
                     code="SEM018",
                 )
             measures[-1].dc = True
-            has_dc = True
             continue
 
         is_repeat = isinstance(elem, RepeatBlockNode)
@@ -204,7 +247,12 @@ def flatten_track_measures(
                     repeat_end=is_repeat and (m_idx == len(block) - 1),
                     fine=m.fine,
                     dc=False,
-                    notes=expand_measure_items(m.items, patterns),
+                    notes=expand_measure_items(
+                        m.items,
+                        patterns,
+                        counter=track_note_counter,
+                        max_notes=MAX_TRACK_EXPANDED_NOTES,
+                    ),
                     line=m.line,
                     column=m.column,
                 )
@@ -256,7 +304,7 @@ def unroll_playback_notes(
 class SemanticAnalyzer:
     def __init__(self) -> None:
         self.patterns: dict[str, PatternNode] = {}
-        self.expected_measure_beats: float = 4.0
+        self.expected_measure_beats: Fraction = Fraction(4, 1)
         self.track_count: int = 0
         self.measures_per_track: int = 0
 
@@ -311,9 +359,10 @@ class SemanticAnalyzer:
                         entry.column,
                         code="SEM005",
                     )
-                if not is_power_of_two(denom):
+                if denom not in VALID_DURATION_DENOMS:
                     raise SemanticError(
-                        f"Time signature denominator must be a power of 2 (got {denom})",
+                        f"Unsupported time signature denominator {denom} "
+                        f"(allowed: {sorted(VALID_DURATION_DENOMS)})",
                         entry.line,
                         entry.column,
                         code="SEM006",
@@ -330,7 +379,7 @@ class SemanticAnalyzer:
                 )
 
         assert time_sig is not None
-        self.expected_measure_beats = time_sig[0] * (4.0 / time_sig[1])
+        self.expected_measure_beats = Fraction(time_sig[0] * 4, time_sig[1])
 
     def _validate_patterns(self, program: ProgramNode) -> None:
         for pat in program.patterns:
@@ -344,7 +393,12 @@ class SemanticAnalyzer:
             self.patterns[pat.name] = pat
 
         for pat in program.patterns:
-            expanded_notes = expand_measure_items(pat.items, self.patterns, visiting={pat.name})
+            expanded_notes = expand_measure_items(
+                pat.items,
+                self.patterns,
+                visiting={pat.name},
+                depth=1,
+            )
             for note_ev in expanded_notes:
                 self._validate_note_pitches(note_ev, instrument=None)
 
@@ -380,6 +434,14 @@ class SemanticAnalyzer:
                 )
 
             measures = flatten_track_measures(track, self.patterns)
+            if len(measures) == 0:
+                raise SemanticError(
+                    f"Track {track.name!r} must contain at least one measure",
+                    track.line,
+                    track.column,
+                    code="SEM038",
+                )
+
             self._validate_single_track(track, measures)
 
             flow_sig = [(m.repeat_start, m.repeat_end, m.fine, m.dc) for m in measures]
@@ -439,15 +501,16 @@ class SemanticAnalyzer:
                     code="SEM025",
                 )
 
-            measure_beats = 0.0
+            measure_beats = Fraction(0, 1)
             for note_ev in measure.notes:
-                measure_beats += calc_duration_beats(note_ev.duration_denom, note_ev.dots)
+                measure_beats += calc_duration_fraction(note_ev.duration_denom, note_ev.dots)
                 self._validate_note_pitches(note_ev, track.instrument)
                 expected_end = self._step_hairpin_state(note_ev, expected_end)
 
-            if abs(measure_beats - self.expected_measure_beats) > 1e-6:
+            if measure_beats != self.expected_measure_beats:
                 raise SemanticError(
-                    f"Measure duration mismatch: got {measure_beats:g} beats, expected {self.expected_measure_beats:g} beats",
+                    f"Measure duration mismatch: got {float(measure_beats):g} beats, "
+                    f"expected {float(self.expected_measure_beats):g} beats",
                     measure.line,
                     measure.column,
                     code="SEM024",
@@ -495,6 +558,13 @@ class SemanticAnalyzer:
                     code="SEM027",
                 )
             expected_end = HAIRPIN_PAIRS[note_ev.hairpin_start]
+        elif expected_end is not None and note_ev.hairpin_end is None and note_ev.dynamic is not None:
+            raise SemanticError(
+                f"Explicit dynamic '{note_ev.dynamic}' cannot appear inside an active hairpin",
+                note_ev.line,
+                note_ev.column,
+                code="SEM037",
+            )
 
         if note_ev.hairpin_end is not None:
             if expected_end is None:
@@ -521,6 +591,13 @@ class SemanticAnalyzer:
         instrument: str | None,
     ) -> None:
         if note_ev.is_rest:
+            if note_ev.staccato:
+                raise SemanticError(
+                    "Staccato '!' cannot be applied to a rest",
+                    note_ev.line,
+                    note_ev.column,
+                    code="SEM039",
+                )
             return
 
         if len(set(note_ev.pitches)) != len(note_ev.pitches):
@@ -541,6 +618,7 @@ class SemanticAnalyzer:
                 code="SEM033",
             )
 
+        seen_midis: set[int] = set()
         for p in note_ev.pitches:
             if p in DRUM_NAMES:
                 if instrument == "piano":
@@ -566,3 +644,11 @@ class SemanticAnalyzer:
                         note_ev.column,
                         code="SEM036",
                     )
+                if midi_num in seen_midis:
+                    raise SemanticError(
+                        f"Enharmonic duplicate pitch in chord {note_ev.pitches} (MIDI {midi_num})",
+                        note_ev.line,
+                        note_ev.column,
+                        code="SEM032",
+                    )
+                seen_midis.add(midi_num)

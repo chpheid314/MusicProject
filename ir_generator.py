@@ -86,16 +86,13 @@ class IRGenerator:
             score_notes: list[dict] = []
             for note_ev in m.notes:
                 dur = round(calc_duration_beats(note_ev.duration_denom, note_ev.dots), 6)
-                dyn_val = (
-                    note_ev.hairpin_start
-                    or note_ev.hairpin_end
-                    or note_ev.dynamic
-                )
                 score_notes.append(
                     {
                         "pitches": list(note_ev.pitches),
                         "duration": dur,
-                        "dynamic": dyn_val,
+                        "dynamic": note_ev.dynamic,
+                        "hairpin_start": note_ev.hairpin_start,
+                        "hairpin_end": note_ev.hairpin_end,
                         "articulation": "staccato" if note_ev.staccato else "normal",
                     }
                 )
@@ -116,7 +113,7 @@ class IRGenerator:
             "instrument": track.instrument,
             "measures": score_measures,
         }
-
+    
     # Build playback-oriented IR (unrolls repeats/D.C. and interpolates hairpin velocities)
     def _build_audio_events(
         self,
@@ -221,15 +218,19 @@ class IRGenerator:
                 return candidate_vel
 
         # 2) Explicit dynamic on the first sounding note immediately after the hairpin
+        #    (stop if a repeat / D.C. / Fine jump boundary is encountered)
         if not jumped_at_end:
-            next_sounding = next(
-                (n for n, _ in playback_items[end_idx + 1 :] if not n.is_rest),
-                None,
-            )
-            if next_sounding is not None and next_sounding.dynamic is not None:
-                candidate_vel = DYNAMIC_VELOCITY_MAP[next_sounding.dynamic]
-                if (is_cresc and candidate_vel > start_vel) or (not is_cresc and candidate_vel < start_vel):
-                    return candidate_vel
+            for next_note, jumped in playback_items[end_idx + 1 :]:
+                if not next_note.is_rest:
+                    if next_note.dynamic is not None:
+                        candidate_vel = DYNAMIC_VELOCITY_MAP[next_note.dynamic]
+                        if (is_cresc and candidate_vel > start_vel) or (
+                            not is_cresc and candidate_vel < start_vel
+                        ):
+                            return candidate_vel
+                    break
+                if jumped:
+                    break
 
         # 3) Fallback: one step up or down from the closest dynamic level
         closest_level_idx = min(
@@ -239,7 +240,7 @@ class IRGenerator:
         step = 1 if is_cresc else -1
         next_level_idx = max(0, min(len(DYNAMIC_LEVELS) - 1, closest_level_idx + step))
         return DYNAMIC_VELOCITY_MAP[DYNAMIC_LEVELS[next_level_idx]]
-
+    
     @staticmethod
     def _make_audio_event(
         track_name: str,

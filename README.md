@@ -14,9 +14,9 @@ DSL (.dsl) ──▶ Lexer ──▶ Parser (AST) ──▶ Semantic Analyzer �
 ## Environment and Dependencies
 
 - **Python**: 3.10 or higher
-- **Required Packages**:
+- **Required Packages** (for `--phase full` and standalone backends):
   ```bash
-  pip install numpy pygame music21
+  pip install -r requirements.txt
   ```
 
 ## Project Structure
@@ -24,6 +24,7 @@ DSL (.dsl) ──▶ Lexer ──▶ Parser (AST) ──▶ Semantic Analyzer �
 ```text
 MusicProject/
 ├── run.sh                    # CLI wrapper script supporting phased execution (--phase)
+├── requirements.txt          # Python package dependencies (numpy, music21, pygame, pytest)
 ├── errors.py                 # Compiler error classes and CLI formatter (LexicalError, ParseError, SemanticError)
 ├── tokens.py                 # Token types (TokenType) and immutable Token dataclass
 ├── lexer.py                  # Lexical analyzer (source string -> Token list)
@@ -53,7 +54,8 @@ MusicProject/
 │   ├── test_lexer.py         # Lexical analyzer tests
 │   ├── test_parser.py        # Syntax parser tests
 │   ├── test_semantic.py      # Semantic analyzer valid/error case tests
-│   └── test_ir.py            # IR schema and numerical accuracy tests
+│   ├── test_ir.py            # IR schema and numerical accuracy tests
+│   └── test_regression.py    # Regression tests for edge cases, IR preservation, and backend sync
 │
 └── output/                   # Generated compilation and backend artifacts (*_ir.json, *.wav, *.musicxml, *.mid)
 ```
@@ -96,15 +98,15 @@ postfix       ::= "!" | ">>" | ">"
 
 ### 3. Semantic Analysis Rules
 
-- **`meta` Validation**: Requires exactly one `meta` block containing non-duplicate `title`, `bpm`, and `time` entries, with `bpm > 0` and a power-of-2 time signature denominator.
-- **Symbol Table & Pattern Checks**: Rejects duplicate `pattern` or `track` names, undefined `@pattern` calls, cyclic pattern references, and conflicting modifiers between a `@pattern` call and the pattern's first or last note.
-- **Track, Instrument, and Pitch Range Constraints**: `piano` tracks accept only musical pitches (MIDI `0`–`127`, i.e., `C-1`–`G9`) and rests; `drum` tracks accept only drum tokens (`KICK`, `SNARE`, `HIHAT`, `CRASH`) and rests.
-- **Duration and Control Flow Validation**: Every measure's beat sum must match the `meta` time signature, and all tracks must share identical measure counts and `repeat`/`fine`/`dc` control flow. Hairpins must match in type, remain non-nested, and close properly across `repeat` blocks and `D.C. al Fine` jumps.
+- **`meta` Validation**: Requires exactly one `meta` block containing non-duplicate `title`, `bpm`, and `time` entries, with `bpm > 0` and a supported power-of-2 time signature denominator (`1`, `2`, `4`, `8`, `16`, `32`, `64`).
+- **Symbol Table & Pattern Checks**: Rejects duplicate `pattern` or `track` names, undefined `@pattern` calls, cyclic pattern references, conflicting modifiers between a `@pattern` call and the pattern's first or last note, nesting depths exceeding `16`, and expansions exceeding `10,000` notes per pattern (`50,000` per track).
+- **Track, Instrument, and Pitch Range Constraints**: Requires every track to contain at least one measure. `piano` tracks accept only musical pitches (MIDI `0`–`127`, i.e., `C-1`–`G9`) without enharmonic duplicates in chords (e.g., `[C#4, Db4]`) and rests; `drum` tracks accept only drum tokens (`KICK`, `SNARE`, `HIHAT`, `CRASH`) and rests. Staccato `!` cannot be applied to rests.
+- **Duration and Control Flow Validation**: Note duration denominators must be in `{1, 2, 4, 8, 16, 32, 64}` with at most `2` dots. Every measure's exact rational beat sum must match the `meta` time signature, and all tracks must share identical measure counts and `repeat`/`fine`/`dc` control flow. Hairpins must match in type, remain non-nested, forbid explicit dynamics on intermediate notes, and close properly across `repeat` blocks and `D.C. al Fine` jumps.
 
 ### 4. Dual-IR Design
 
-- **`score_ir`**: Notation-oriented representation that expands `@pattern` calls while preserving `repeat_start`, `repeat_end`, `fine`, `dc` flags, and hairpin markers (`cresc_start`, `cresc_end`, `decresc_start`, `decresc_end`). `score_backend.py` renders drum tracks using a standard percussion clef and `x` noteheads for cymbals.
-- **`audio_ir`**: Playback-oriented representation that unrolls `repeat` blocks (2x) and `D.C. al Fine` jumps along `start_beat`, halves staccato note durations (`0.5x`), maps dynamics (`pp`=30, `p`=45, `mp`=60, `mf`=75, `f`=100, `ff`=115), and linearly interpolates note velocities across hairpin spans.
+- **`score_ir`**: Notation-oriented representation that expands `@pattern` calls while preserving `repeat_start`, `repeat_end`, `fine`, `dc` flags, and independent note-level `dynamic`, `hairpin_start`, and `hairpin_end` fields. `score_backend.py` renders drum tracks using a standard percussion clef, emits structural `Fine` and `D.C. al Fine` markings, and expands repeats for MIDI export so MIDI playback matches WAV duration.
+- **`audio_ir`**: Playback-oriented representation (where `1.0` beat equals one quarter note) that unrolls `repeat` blocks and `D.C. al Fine` jumps along `start_beat`, halves staccato note durations (`0.5x`), maps dynamics (`pp`=30, `p`=45, `mp`=60, `mf`=75, `f`=100, `ff`=115), and linearly interpolates note velocities across hairpin spans without crossing jump boundaries. `audio_backend.py` bounds drum hit synthesis by `duration_beat` with a short fade-out.
 
 ## Execution Commands
 
@@ -122,7 +124,8 @@ python main.py examples/airplane.dsl
 python main.py examples/star.dsl --play
 python main.py examples/baby_shark.dsl -o output
 
-# 3. Unit and integration test suites
+# 3. Unit, integration, and regression test suites
+python -m pytest -v
 python tests/test_tokens.py
 python tests/test_lexer.py examples/airplane.dsl examples/star.dsl examples/baby_shark.dsl
 python tests/test_parser.py

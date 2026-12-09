@@ -20,9 +20,6 @@ from lexer import Lexer
 from parser import Parser
 from semantic import SemanticAnalyzer
 from ir_generator import IRGenerator
-from audio_backend import render_audio_from_ir
-from score_backend import render_score_from_ir
-
 
 def read_source_file(dsl_path: Path) -> str:
     try:
@@ -136,6 +133,18 @@ def run_phase(
     if phase == "ir":
         print(json.dumps(ir_data, ensure_ascii=False, indent=2))
         return
+
+    # Lazy import backends so lex/parse/sema/ir phases work without numpy/music21
+    try:
+        from score_backend import render_score_from_ir
+        from audio_backend import render_audio_from_ir
+    except ModuleNotFoundError as err:
+        raise CompilerError(
+            f"Missing backend dependency '{err.name}'. Install required packages via 'pip install -r requirements.txt'.",
+            1,
+            1,
+            code="ENV001",
+        ) from err
 
     # Full pipeline: write JSON IR, MusicXML, MIDI, and WAV artifacts
     output_dir.mkdir(parents=True, exist_ok=True)

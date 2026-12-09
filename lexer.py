@@ -64,6 +64,7 @@ IDENTIFIER_CONTEXT_TOKENS = {
 # [A-G]: note letter, [#b]?: optional accidental, -?: optional negative octave, [0-9]+: octave
 PITCH_PATTERN = re.compile(r"[A-G][#b]?-?[0-9]+(?![A-Za-z0-9_])")
 
+MAX_INTEGER_DIGITS = 9
 
 class Lexer:
     def __init__(self, source: str):
@@ -106,6 +107,13 @@ class Lexer:
 
     def scan_number(self) -> None:
         lexeme, line, col = self._read_while(lambda c: c.isascii() and c.isdigit())
+        if len(lexeme) > MAX_INTEGER_DIGITS:
+            raise LexicalError(
+                f"Integer literal exceeds maximum length of {MAX_INTEGER_DIGITS} digits",
+                line,
+                col,
+                code="LEX006",
+            )
         self.add_token(TokenType.INTEGER, lexeme, line, col)
 
     def scan_identifier(self) -> None:

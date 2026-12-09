@@ -3,8 +3,8 @@ import json
 from pathlib import Path
 from music21 import (
     stream, note, chord, meter, instrument, metadata,
-    tempo, bar, articulations, dynamics, expressions, midi,
-    clef, percussion,
+    tempo, bar, articulations, dynamics, repeat, midi,
+    clef, percussion, pitch,
 )
 
 DRUM_MAP = {
@@ -28,6 +28,18 @@ HAIRPIN_CLS = {
     "cresc": dynamics.Crescendo,
     "decresc": dynamics.Diminuendo,
 }
+
+
+def _dsl_pitch_to_music21(pitch_str: str) -> pitch.Pitch:
+    """Convert a DSL pitch string (e.g., 'C-1', 'Bb4', 'C#4') into a music21 Pitch."""
+    p = pitch.Pitch()
+    p.step = pitch_str[0]
+    idx = 1
+    if idx < len(pitch_str) and pitch_str[idx] in ("#", "b"):
+        p.accidental = pitch.Accidental("sharp" if pitch_str[idx] == "#" else "flat")
+        idx += 1
+    p.octave = int(pitch_str[idx:])
+    return p
 
 
 def _create_drum_element(raw_pitches: list[str]):
@@ -64,9 +76,9 @@ def _build_music21_element(n_data: dict, is_drum: bool):
     elif not raw_pitches:
         el = note.Rest()
     elif len(raw_pitches) == 1:
-        el = note.Note(raw_pitches[0])
+        el = note.Note(_dsl_pitch_to_music21(raw_pitches[0]))
     else:
-        el = chord.Chord(raw_pitches)
+        el = chord.Chord([_dsl_pitch_to_music21(raw) for raw in raw_pitches])
 
     el.quarterLength = n_data["duration"]
     if raw_pitches and n_data.get("articulation") == "staccato":
@@ -91,6 +103,7 @@ def render_score_from_ir(
 
     ts_str = f"{meta['time_signature'][0]}/{meta['time_signature'][1]}"
     drum_track_indices: list[int] = []
+    has_jumps = False
 
     for track_idx, track_data in enumerate(tracks):
         part = stream.Part()
@@ -120,6 +133,7 @@ def render_score_from_ir(
 
             if m_data.get("repeat_start"):
                 m.leftBarline = bar.Repeat(direction="start")
+                has_jumps = True
 
             for n_data in m_data.get("notes", []):
                 el = _build_music21_element(n_data, is_drum)
@@ -129,24 +143,31 @@ def render_score_from_ir(
                 if dyn in DYNAMIC_MARKS:
                     m.insert(el.offset, dynamics.Dynamic(dyn))
 
-                if dyn in ("cresc_start", "decresc_start"):
+                hp_start = n_data.get("hairpin_start")
+                hp_end = n_data.get("hairpin_end")
+
+                if hp_start in ("cresc_start", "decresc_start"):
                     hairpin_notes = [el]
-                    hairpin_type = "cresc" if dyn == "cresc_start" else "decresc"
+                    hairpin_type = "cresc" if hp_start == "cresc_start" else "decresc"
                 elif hairpin_notes:
                     hairpin_notes.append(el)
-                    if dyn in ("cresc_end", "decresc_end"):
-                        spanner_cls = HAIRPIN_CLS.get(hairpin_type)
-                        if spanner_cls is not None:
-                            part.insert(0, spanner_cls(hairpin_notes))
-                        hairpin_notes = []
-                        hairpin_type = None
+
+                if hp_end in ("cresc_end", "decresc_end") and hairpin_notes:
+                    spanner_cls = HAIRPIN_CLS.get(hairpin_type)
+                    if spanner_cls is not None:
+                        part.insert(0, spanner_cls(hairpin_notes))
+                    hairpin_notes = []
+                    hairpin_type = None
 
             if m_data.get("fine"):
-                m.append(expressions.TextExpression("Fine"))
+                m.append(repeat.Fine())
+                has_jumps = True
             if m_data.get("dc"):
-                m.append(expressions.TextExpression("D.C. al Fine"))
+                m.append(repeat.DaCapoAlFine())
+                has_jumps = True
             if m_data.get("repeat_end"):
                 m.rightBarline = bar.Repeat(direction="end")
+                has_jumps = True
 
             part.append(m)
 
@@ -156,7 +177,8 @@ def render_score_from_ir(
     score.write("musicxml", fp=output_xml)
     print(f"Generated MusicXML: {output_xml}")
 
-    mf = midi.translate.streamToMidiFile(score)
+    midi_score = score.expandRepeats() if has_jumps else score
+    mf = midi.translate.streamToMidiFile(midi_score)
     part_tracks = mf.tracks[-len(tracks):]
     for d_idx in drum_track_indices:
         if d_idx < len(part_tracks):
