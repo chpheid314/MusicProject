@@ -17,11 +17,15 @@ def analyze_source(source: str) -> None:
     SemanticAnalyzer().analyze(ast)
 
 
-def assert_semantic_error(source: str, expected_substring: str) -> None:
+def assert_semantic_error(
+    source: str, expected_substring: str, *, expected_code: str | None = None
+) -> None:
     try:
         analyze_source(source)
     except SemanticError as err:
         assert expected_substring in str(err), f"Expected {expected_substring!r} in {err!r}"
+        if expected_code is not None:
+            assert err.code == expected_code, f"Expected {expected_code}, got {err.code}"
         assert err.line is not None and err.column is not None
     else:
         raise AssertionError(f"Expected SemanticError ({expected_substring!r}) for:\n{source}")
@@ -120,11 +124,15 @@ def test_meta_errors():
         'meta { title: "A"; bpm: 0; time: 4/4; } track P (instrument = piano) { | C4:1 | }',
         "'bpm' must be greater than 0",
     )
-    # Time signature denominator not a power of 2
-    assert_semantic_error(
-        'meta { title: "A"; bpm: 120; time: 4/3; } track P (instrument = piano) { | C4:1 | }',
-        "power of 2",
-    )
+    # Time signature denominators must be one of 1, 2, 4, 8, 16, 32, 64.
+    # Reject both a non-power of two and a power of two above the supported range.
+    for denom in (3, 128):
+        assert_semantic_error(
+            f'meta {{ title: "A"; bpm: 120; time: 4/{denom}; }} '
+            'track P (instrument = piano) { | C4:1 | }',
+            "Unsupported time signature denominator",
+            expected_code="SEM006",
+        )
 
 
 def test_symbol_and_instrument_errors():

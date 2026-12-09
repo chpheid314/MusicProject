@@ -19,9 +19,17 @@ def test_airplane_ir():
     assert len(tracks[0]["measures"]) == 8
     assert len(tracks[1]["measures"]) == 8
 
-    # Verify crescendo markers in measures 5-6
-    assert tracks[0]["measures"][4]["notes"][0]["dynamic"] == "cresc_start"
-    assert tracks[0]["measures"][5]["notes"][-1]["dynamic"] == "cresc_end"
+    # Score IR preserves explicit dynamics and hairpin markers separately.
+    assert tracks[0]["measures"][0]["notes"][0]["dynamic"] == "mf"
+    assert tracks[0]["measures"][6]["notes"][0]["dynamic"] == "f"
+    cresc_start = tracks[0]["measures"][4]["notes"][0]
+    cresc_end = tracks[0]["measures"][5]["notes"][-1]
+    assert cresc_start["dynamic"] is None
+    assert cresc_start["hairpin_start"] == "cresc_start"
+    assert cresc_start["hairpin_end"] is None
+    assert cresc_end["dynamic"] is None
+    assert cresc_end["hairpin_start"] is None
+    assert cresc_end["hairpin_end"] == "cresc_end"
 
     # Verify total beats, staccato duration, and crescendo velocities in audio_ir
     audio = ir["audio_ir"]
@@ -88,8 +96,12 @@ def test_decrescendo_and_chords_ir():
     ir = compile_dsl_to_ir(source)
     notes = ir["score_ir"]["tracks"][0]["measures"][0]["notes"]
     assert notes[0]["pitches"] == ["C4", "E4", "G4"]
-    assert notes[0]["dynamic"] == "decresc_start"
-    assert notes[2]["dynamic"] == "decresc_end"
+    assert notes[0]["dynamic"] == "f"
+    assert notes[0]["hairpin_start"] == "decresc_start"
+    assert notes[0]["hairpin_end"] is None
+    assert notes[2]["dynamic"] is None
+    assert notes[2]["hairpin_start"] is None
+    assert notes[2]["hairpin_end"] == "decresc_end"
 
     events = ir["audio_ir"]["events"]
     assert events[0]["pitches"] == [60, 64, 67]

@@ -109,13 +109,12 @@ def test_bug13_hairpin_target_velocity_does_not_cross_repeat_jump():
 
 import json
 import wave
-import numpy as np
-from music21 import converter, dynamics, midi, repeat
-from score_backend import render_score_from_ir
-from audio_backend import render_audio_from_ir, SAMPLE_RATE
 
 
 def test_bug01_02_05_score_backend_musicxml_pitch_and_hairpins(tmp_path):
+    from music21 import converter, dynamics
+    from score_backend import render_score_from_ir
+
     src = wrap_dsl(
         "pattern single { C-1:1 }\n"
         "track P (instrument = piano) {\n"
@@ -143,6 +142,10 @@ def test_bug01_02_05_score_backend_musicxml_pitch_and_hairpins(tmp_path):
 
 
 def test_bug06_imp02_midi_and_wav_playback_consistency_with_repeat_and_dc(tmp_path):
+    from music21 import converter, midi, repeat
+    from score_backend import render_score_from_ir
+    from audio_backend import render_audio_from_ir
+
     src = wrap_dsl(
         "track P (instrument = piano) {\n"
         "  repeat {\n"
@@ -180,6 +183,9 @@ def test_bug06_imp02_midi_and_wav_playback_consistency_with_repeat_and_dc(tmp_pa
 
 
 def test_bug04_imp03_drum_duration_staccato_and_deterministic_seed(tmp_path):
+    import numpy as np
+    from audio_backend import render_audio_from_ir, SAMPLE_RATE
+
     src = wrap_dsl(
         "track D (instrument = drum) {\n"
         "  | CRASH:4! R:4 R:2 |\n"

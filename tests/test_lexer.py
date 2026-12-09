@@ -132,7 +132,7 @@ def test_basic_errors():
             raise AssertionError(f"Expected LexicalError for {source!r}")
 
 
-def test_example(path):
+def check_example(path):
     # Tokenize full sample DSL files (without parser or semantic validation).
     tokens = Lexer(path.read_text(encoding="utf-8-sig")).tokenize()
     assert tokens[0].type == T.META
@@ -143,10 +143,15 @@ def test_example(path):
     print(f"{path.name}: PASS ({len(tokens)} tokens including EOF)")
 
 
+def test_sample_examples():
+    for filename in ("airplane.dsl", "star.dsl", "baby_shark.dsl"):
+        check_example(ROOT_DIR / "examples" / filename)
+
+
 if __name__ == "__main__":
     for test in (test_peek, test_advance, test_newline, test_add_token, test_number, test_keywords, test_identifiers, test_pitches, test_music_elements, test_symbols, test_note, test_string, test_comments_and_slash, test_whitespace_and_positions, test_eof, test_basic_errors):
         test()
         print(f"{test.__name__}: PASS")
     # Optionally pass DSL file paths as command-line arguments.
     for filename in sys.argv[1:]:
-        test_example(Path(filename))
+        check_example(Path(filename))
