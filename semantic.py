@@ -49,11 +49,6 @@ class ExpandedMeasure:
     line: int = 0
     column: int = 0
 
-
-def is_power_of_two(value: int) -> bool:
-    return value > 0 and (value & (value - 1)) == 0
-
-
 def pitch_to_midi(pitch_str: str) -> int:
     """Convert a pitch token (e.g., 'C4', 'C#4', 'Bb3', 'C-1') to a MIDI number."""
     note_char = pitch_str[0]

@@ -9,7 +9,7 @@ pattern p1 {
 }
 
 track Piano (instrument = piano) {
-    | mf @p1 < ff E4:4 F4:4 > fine |
+    | mf @p1 < E4:8 ff D4:8 F4:4 > fine |
     repeat {
         | G4:2 A4:2 |
     }

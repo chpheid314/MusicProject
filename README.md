@@ -55,7 +55,8 @@ MusicProject/
 │   ├── test_parser.py        # Syntax parser tests
 │   ├── test_semantic.py      # Semantic analyzer valid/error case tests
 │   ├── test_ir.py            # IR schema and numerical accuracy tests
-│   └── test_regression.py    # Regression tests for edge cases, IR preservation, and backend sync
+│   ├── test_regression.py    # Regression tests for edge cases, IR preservation, and backend sync
+│   └── verify_errors.py      # Automated CLI verification script for all sample error files
 │
 └── output/                   # Generated compilation and backend artifacts (*_ir.json, *.wav, *.musicxml, *.mid)
 ```
@@ -135,8 +136,8 @@ python tests/test_ir.py
 # 4. Error verification (prints <file>:<line>:<column>: error [<CODE>]: <message> and exits with 2)
 ./run.sh --phase sema examples/errors/semantic_measure_beat_mismatch.dsl
 
-# Run all sample error files under examples/errors/
-python -c "import glob, subprocess; [subprocess.run(['python', 'main.py', f]) for f in sorted(glob.glob('examples/errors/*.dsl'))]"
+# Run automated error verification across all sample error files in examples/errors/
+python tests/verify_errors.py
 
 # 5. Standalone backend execution from a generated IR JSON file
 python audio_backend.py output/airplane_ir.json

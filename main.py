@@ -8,8 +8,6 @@ from errors import CompilerError, LexicalError
 from tokens import TokenType
 from ast_nodes import (
     ProgramNode,
-    PatternNode,
-    TrackNode,
     RepeatBlockNode,
     MeasureNode,
     DcNode,
