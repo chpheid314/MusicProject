@@ -97,7 +97,7 @@ class Parser:
 
     # meta_block := 'meta' '{' meta_entry* '}'
     def parse_meta(self) -> MetaNode:
-        meta_tok = self.expect(TokenType.META, "Expected 'meta'")
+        meta_tok = self.advance()
         self.expect(TokenType.LBRACE, "Expected '{' after 'meta'")
 
         entries: list[MetaEntryNode] = []
@@ -150,7 +150,7 @@ class Parser:
 
     # pattern_decl := 'pattern' IDENTIFIER '{' measure_item+ '}'
     def parse_pattern(self) -> PatternNode:
-        pat_tok = self.expect(TokenType.PATTERN, "Expected 'pattern'")
+        pat_tok = self.advance()
         name_tok = self.expect(TokenType.IDENTIFIER, "Expected pattern name")
         self.expect(TokenType.LBRACE, "Expected '{' after pattern name")
 
@@ -176,7 +176,7 @@ class Parser:
 
     # track_decl := 'track' IDENTIFIER '(' 'instrument' '=' IDENTIFIER ')' '{' track_element* '}'
     def parse_track(self) -> TrackNode:
-        track_tok = self.expect(TokenType.TRACK, "Expected 'track'")
+        track_tok = self.advance()
         name_tok = self.expect(TokenType.IDENTIFIER, "Expected track name")
         self.expect(TokenType.LPAREN, "Expected '(' after track name")
         self.expect(TokenType.INSTRUMENT, "Expected 'instrument' in track header")

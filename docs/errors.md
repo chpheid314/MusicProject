@@ -52,7 +52,6 @@ All compilation errors are formatted as `<file>:<line>:<column>: error [<CODE>]:
 | `SEM014` | Semantic | Duplicate `track` declaration name                                      | Two `track Piano` blocks                   |
 | `SEM015` | Semantic | Unsupported instrument identifier (expected `piano` or `drum`)          | `instrument = violin`                      |
 | `SEM016` | Semantic | `dc` directive appears before any measure in a track                    | `track P (instrument = piano) { dc }`      |
-| `SEM017` | Semantic | Duplicate `dc` directive in a track                                     | `\| C4:1 \| dc dc`                         |
 | `SEM018` | Semantic | `dc` directive is not the final element in a track                      | `\| C4:1 \| dc \| D4:1 \|`                 |
 | `SEM019` | Semantic | `fine` marking placed inside a `repeat` block                           | `repeat { \| C4:1 fine \| }`               |
 | `SEM020` | Semantic | Track total measure count differs from other tracks                     | Track 1 has 2 measures, Track 2 has 1      |

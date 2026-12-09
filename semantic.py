@@ -176,13 +176,6 @@ def flatten_track_measures(
                     elem.column,
                     code="SEM016",
                 )
-            if has_dc:
-                raise SemanticError(
-                    "Duplicate 'dc' directive in track",
-                    elem.line,
-                    elem.column,
-                    code="SEM017",
-                )
             if idx != len(track.elements) - 1:
                 raise SemanticError(
                     "'dc' must be the final element in a track",
